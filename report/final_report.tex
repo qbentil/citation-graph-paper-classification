@@ -1,0 +1,298 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage{cvpr}
+\usepackage{times}
+\usepackage{epsfig}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[breaklinks=true,bookmarks=false]{hyperref}
+
+\cvprfinalcopy
+
+\def\httilde{\mbox{\tt\raisebox{-.5ex}{\symbol{126}}}}
+\setcounter{page}{1}
+
+\input{results_macros}
+
+\begin{document}
+
+\title{Citation-Graph Paper Classification and Template Multi-hop Question Answering}
+
+\author{
+Kelvin Nii Odoi Sowah\\
+MSc Computer Science, Cohort A\\
+22424150\\
+{\tt\small knosowah@st.ug.edu.gh}
+\and
+Essilfie Benjamin Alex\\
+MSc Computer Science, Cohort A\\
+22424162\\
+{\tt\small abessilfie@st.ug.edu.gh}
+\and
+Shadrack Bentil\\
+MSc Computer Science, Cohort A\\
+22424652\\
+{\tt\small sbentil005@st.ug.edu.gh}
+}
+
+\maketitle
+
+\begin{abstract}
+Scientific papers form a citation graph, yet standard deep classifiers treat each paper as isolated text.
+We ask whether one GraphSAGE encoder on ogbn-arxiv---128-dimensional word2vec title/abstract features plus citation edges---improves both Microsoft Academic Graph (MAG) subject classification and template multi-hop answer selection.
+A two-layer encoder feeds Head~A, a linear 40-way subject classifier, and Head~B, which scores candidate nodes in a sampled $k$-hop neighbourhood for a structured question and seed paper.
+Training questions are generated only from the official training split.
+On the OGB test split, combining text and graph (\AccBoth\% accuracy, \FoneBoth\% macro-F1) outperforms a text-only MLP (\AccText\%) and a graph-only GraphSAGE model with shuffled features (\AccGraph\%).
+For template QA, a majority-neighbourhood heuristic remains a strong baseline (Hits@1 \HeHone\%); the learned scorer reaches Hits@1 \QaHone\% and Hits@3 \QaHthree\% over \QaN{} held-out items.
+A Streamlit demo exposes a paper identifier, predicted subject, one stored 2-hop question, and the supporting citation path.
+\end{abstract}
+
+\section{Introduction}
+
+Assigning a computer-science paper to a subject area is a core bibliographic task, and citation links are a natural source of extra signal: papers often cite work in the same or neighbouring fields.
+Standard multilayer perceptrons (MLPs) on bag-of-word embeddings ignore that neighbourhood.
+The same graph can also support \emph{template} multi-hop questions---for example, which cited paper has a given MAG subject, or which field dominates the papers cited by a seed work---without fine-tuning a large language model.
+
+We study both problems with a single inductive encoder on the Open Graph Benchmark node-classification dataset ogbn-arxiv~\cite{hu2020ogb}: $169{,}343$ arXiv CS papers, about $1.17$ million directed citation edges, $40$ MAG labels, official time-based splits, and $128$-d averaged word2vec features~\cite{mikolov2013word2vec}.
+No new labels are collected.
+Our hypothesis is that a two-layer GraphSAGE model~\cite{hamilton2017inductive}, initialised from the official OGB example, improves MAG classification relative to text-only and graph-only ablations, and can rank answer nodes for three template question types.
+
+\paragraph{Contributions.}
+(1)~A shared GraphSAGE encoder with an MLP subject head (Head~A) and a candidate-scoring QA head (Head~B).
+(2)~A leakage-controlled template QA generator (1-hop cited-paper subject, 2-hop cited-of-cited paper with a target subject, majority neighbourhood subject).
+(3)~An ablation of text, graph, and both, plus Hits@$k$ by hop and a demo that meets the project contract: paper id, predicted subject, stored 2-hop question, citation path.
+
+This is a class project on citation-graph classification and template QA.
+It shares no data, model, or experiment with contemporaneous thesis work on temporal GNNs for insurance fraud.
+
+\section{Related Work}
+
+\paragraph{Citation-graph classifiers.}
+Graph convolutional networks~\cite{kipf2017semi} and GraphSAGE~\cite{hamilton2017inductive} are standard encoders for node labels on citation and co-authorship graphs.
+Graph attention~\cite{velickovic2018gat} is a related alternative; we keep GraphSAGE to stay close to the OGB reference implementation.
+Hu~\etal~\cite{hu2020ogb} introduce ogbn-arxiv with a realistic time split (train on older papers, test on newer ones) and report that structure-aware models beat feature-only MLPs by a large margin (about $71.5\%$ vs.\ $55.5\%$ test accuracy for their 3-layer GraphSAGE and MLP).
+The time split is harder than a random split of the same ratio: models cannot memorise a stationary neighbourhood of co-occurring labels from the same years.
+We use the same data and official evaluator, but a \emph{two-layer} encoder as specified in our proposal, and we add macro-F1 because accuracy can hide poor tail-class performance among the $40$ MAG areas.
+
+\paragraph{Multi-hop QA on graphs.}
+QA-GNN~\cite{yasunaga2021qagnn} jointly reasons over language-model encodings and knowledge-graph neighbourhoods.
+GraftNet, neural symbolic machines, and SPARQL-based SciQA are stronger retrieval/KB pipelines.
+We treat that literature as context only: we do \emph{not} reimplement those systems, do not fine-tune an LLM, and do not issue SPARQL.
+Head~B is a lightweight scorer over sampled citation neighbourhoods for \emph{templated} questions whose answers are nodes, not free text.
+
+\section{Method}
+
+\subsection{Problem setup}
+Each node $v$ has features $x_v\in\mathbb{R}^{128}$ and a MAG label $y_v\in\{0,\ldots,39\}$.
+A directed edge $u\rightarrow v$ means paper $u$ cites paper $v$.
+Following the OGB GraphSAGE example we train on the \emph{undirected} symmetrised graph and keep the directed graph only to define ``cited paper'' for QA templates.
+Head~A predicts $y_v$ for every node on the official split.
+Head~B, given a template type, seed paper $s$, and optional target subject, ranks a candidate set $\mathcal{C}(s)$ drawn from a $k$-hop citation neighbourhood; the gold answer is a node $a\in\mathcal{C}(s)$.
+
+\subsection{Encoder}
+Let $h^{(0)}=X$.
+A two-layer GraphSAGE encoder computes
+\begin{equation}
+h^{(\ell)}=\mathrm{Dropout}\!\left(\mathrm{ReLU}\!\left(\mathrm{BN}\!\left(\mathrm{SAGEConv}(h^{(\ell-1)},E)\right)\right)\right),
+\end{equation}
+for $\ell\in\{1,2\}$, with hidden width $256$ and dropout $0.5$.
+This matches the official OGB \texttt{SAGEConv} stack except that both layers emit embeddings of size $256$ rather than mapping the last layer directly to $40$ classes; Head~A is a separate linear map.
+We train full-batch with Adam (learning rate $0.01$) for $200$ epochs and keep the validation-best checkpoint.
+Table~\ref{tab:hp} lists the remaining knobs; they are shared across the three classifiers unless noted.
+
+\begin{table}[t]
+\centering
+\setlength{\tabcolsep}{3.2pt}
+{\small
+\begin{tabular}{|l|c|}
+\hline
+Setting & Value \\
+\hline\hline
+Layers / hidden / dropout & $2$ / $256$ / $0.5$ \\
+Optimiser / lr / epochs & Adam / $0.01$ / $200$ \\
+QA epochs / batch / $|\mathcal{C}|$ & $40$ / $32$ / $\le 64$ \\
+QA train / val / test items & $8000$ / $1500$ / $1500$ \\
+\hline
+\end{tabular}
+}
+\caption{Default hyperparameters from \texttt{configs/default.yaml}.}
+\label{tab:hp}
+\end{table}
+
+\subsection{Head A: subject classification}
+Head~A applies a linear layer and log-softmax to $h^{(2)}$.
+The loss is negative log-likelihood on training nodes only.
+Inference is $\arg\max$ over the $40$ MAG classes.
+This is the same objective as OGB node property prediction, plus macro-F1 on the same predictions.
+
+\subsection{Head B: template QA}
+Question types are encoded as a $3$-way one-hot.
+For 1-hop and 2-hop items we also concatenate a $40$-way one-hot of the \emph{target} subject; majority questions use a zero subject vector so the head cannot read off the answer from the query.
+The question representation is $[h_s;\,q_{\mathrm{type}};\,q_{\mathrm{subj}}]$.
+Each candidate $c$ is scored by a two-layer MLP on $[q;\,h_c]$; training uses softmax cross-entropy over the sampled candidate list, always including the gold node.
+We freeze the encoder after Head~A training, precompute embeddings, and train Head~B for $40$ epochs.
+Formally, if $q$ is the question vector and $h_c$ a candidate embedding, the score is
+\begin{equation}
+s(c)=\mathrm{MLP}([q;h_c])\in\mathbb{R},\qquad
+p(c)=\frac{\exp s(c)}{\sum_{c'\in\mathcal{C}}\exp s(c')}.
+\end{equation}
+The MLP has one hidden layer of width $256$ and dropout $0.5$, matching Head~A's width so the two heads are comparable in capacity.
+
+\paragraph{Templates and leakage.}
+Eligible seeds have at least two outgoing citations.
+A \textbf{1-hop} item asks for a cited paper whose MAG subject is $t$; gold is one such neighbour.
+A \textbf{2-hop} item asks for a cited-of-cited paper with subject $t$; gold is a node at directed distance two, and we store a length-$3$ path $s\rightarrow m\rightarrow a$.
+A \textbf{majority} item asks for a cited neighbour that carries the majority subject among $s$'s citations.
+Training questions use \emph{only} training-split seeds; validation and test questions use their respective splits.
+We cap the train pool at $8000$ items and each eval pool at $1500$, balanced across types, with at most $64$ candidates per question.
+
+\subsection{Baselines}
+\emph{Text only:} an MLP of the same depth and width on $x_v$ with no edges (official OGB MLP).
+\emph{Graph only:} GraphSAGE on a row-permutation of $X$ so neighbourhood aggregation remains but features are unaligned with labels.
+\emph{QA heuristic:} rank candidates by whether their gold MAG label matches the query subject (or the empirical majority subject), breaking ties by degree.
+We do not tune an LLM.
+Candidate sets are shuffled during training so the gold index is not a constant position.
+If a 2-hop neighbourhood is smaller than eight nodes we fall back to a directed two-hop BFS so Head~B still sees distractors.
+
+\paragraph{Why this design.}
+A joint encoder is the right inductive bias when classification and template QA should share the same notion of ``nearby in the citation graph.''
+We considered (and rejected) a separate GCN~\cite{kipf2017semi} stack: GraphSAGE is the OGB reference operator, trains stably full-batch on this graph size, and does not require a learned attention mechanism.
+We also considered scoring candidates by cosine similarity of $h_s$ and $h_c$ alone; that ignores question type and target subject, so an MLP scorer is the minimal Head~B that matches the three templates.
+Keeping the encoder frozen for Head~B is a compute choice, not a claim that joint fine-tuning could not help.
+
+Figure~\ref{fig:arch} summarises the shared encoder and the two heads.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/architecture.pdf}
+\caption{Shared two-layer GraphSAGE encoder with Head~A (MAG subjects) and Head~B (template answer selection).}
+\label{fig:arch}
+\end{figure}
+
+\section{Experiments}
+
+\subsection{Data}
+We use ogbn-arxiv~\cite{hu2020ogb} unchanged: $169{,}343$ nodes, $1{,}166{,}243$ directed citation edges, $40$ MAG classes, $128$-d skip-gram averages of title and abstract, and the official time split ($90{,}941$ / $29{,}799$ / $48{,}603$ train/val/test).
+Preprocessing is limited to (i)~symmetrising edges for GraphSAGE, (ii)~building directed adjacency lists for templates, and (iii)~optional MAG title/abstract lookup for the demo UI.
+Template items are \emph{derived} from the same graph; they are not extra human labels.
+Table~\ref{tab:data} lists the split sizes we actually train on.
+
+\begin{table}[t]
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|}
+\hline
+Split & Nodes & Role \\
+\hline\hline
+Train & $90{,}941$ & Head~A NLL; QA seeds \\
+Valid & $29{,}799$ & checkpoint selection \\
+Test & $48{,}603$ & reported metrics \\
+\hline
+\end{tabular}
+\caption{Official ogbn-arxiv time split~\cite{hu2020ogb}. QA seeds for a split are a subset of that split's nodes with at least two outgoing citations.}
+\label{tab:data}
+\end{table}
+
+\paragraph{Protocol.}
+All classifiers use the same optimiser, width, dropout, and $200$-epoch budget; we report the validation-best snapshot.
+Classification accuracy uses \texttt{ogb.nodeproppred.Evaluator}; macro-F1 is sklearn's unweighted mean over $40$ classes (zero division is scored as $0$).
+QA Hits@$k$ count whether the gold \emph{node} appears in the top $k$ of the sampled candidate list, not whether any node with the same MAG subject does.
+That makes Hits@$k$ strictly harder than subject-level retrieval and explains some of the gap to the heuristic.
+
+\subsection{Classification}
+Table~\ref{tab:cls} and Figure~\ref{fig:ablation} report official OGB accuracy and macro-F1.
+Text+graph GraphSAGE attains \AccBoth\% test accuracy (\FoneBoth\% macro-F1), versus \AccText\% / \FoneText\% for the MLP and \AccGraph\% / \FoneGraph\% for shuffled-feature GraphSAGE.
+Validation accuracies are \AccBothVal\%, \AccTextVal\%, and \AccGraphVal\% respectively.
+The gap between ``both'' and ``text'' is the neighbourhood contribution promised in the proposal; shuffled features collapse, showing that \emph{aligned} text features still matter.
+Relative to Hu~\etal~\cite{hu2020ogb}'s 3-layer, 10-run GraphSAGE ($71.49\%$), our 2-layer single-run setting is slightly leaner by design.
+Macro-F1 trails accuracy in every column of Table~\ref{tab:cls}, which is expected under MAG imbalance: frequent areas such as machine learning dominate accuracy, while rare areas drag the unweighted F1.
+If GraphSAGE could classify from topology alone, the shuffled-feature run would approach the full model; the collapse of that run is evidence that citations \emph{modulate} the $128$-d word2vec vectors rather than replace them.
+
+\begin{table}[t]
+\centering
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{|l|c|c|}
+\hline
+Model & Acc. (\%) & Macro-F1 (\%) \\
+\hline\hline
+Text only (MLP) & \AccText & \FoneText \\
+Graph only (shuffled SAGE) & \AccGraph & \FoneGraph \\
+Text + graph (GraphSAGE) & \AccBoth & \FoneBoth \\
+\hline
+\end{tabular}
+\caption{ogbn-arxiv test classification. Acc.\ is the official OGB metric.}
+\label{tab:cls}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/ablation.pdf}
+\caption{Ablation of text, graph, and both on the official test split.}
+\label{fig:ablation}
+\end{figure}
+
+\subsection{Template QA}
+Table~\ref{tab:qa} and Figure~\ref{fig:qa} break Hits@1 and Hits@3 down by template type on \QaN{} test questions (up to $64$ candidates, gold always included).
+Head~B reaches overall Hits@1 \QaHone\% and Hits@3 \QaHthree\% (1-hop \QaHoneOne/\QaHthreeOne, 2-hop \QaHoneTwo/\QaHthreeTwo, majority \QaHoneMaj/\QaHthreeMaj).
+The majority heuristic is competitive or stronger (overall Hits@1 \HeHone\%, Hits@3 \HeHthree\%), especially on 1-hop items where gold MAG labels are directly observable in the candidate set.
+That is expected: Head~B never sees gold labels at inference and must recover subject structure from frozen embeddings, whereas the heuristic uses label identity.
+2-hop remains the hardest template for both systems because the candidate pool is larger and the path is longer.
+
+\paragraph{Failure modes.}
+Common errors are (i)~ranking another neighbour that shares the target MAG subject above the designated gold node (the templates pick one gold among several valid subjects), (ii)~majority questions when the neighbourhood is nearly tied, and (iii)~seeds with sparse outgoing citations, which yield tiny, high-variance candidate sets.
+We do not claim Head~B replaces a well-specified heuristic when gold labels are available; the learned ranker is the proposal's retrieval head and is what the demo uses when a checkpoint exists.
+
+\begin{table}[t]
+\centering
+\setlength{\tabcolsep}{2.2pt}
+{\small
+\begin{tabular}{|l|cc|cc|}
+\hline
+ & \multicolumn{2}{c|}{Head B} & \multicolumn{2}{c|}{Heuristic} \\
+Type & @1 & @3 & @1 & @3 \\
+\hline\hline
+1-hop & \QaHoneOne & \QaHthreeOne & \HeHoneOne & \HeHthreeOne \\
+2-hop & \QaHoneTwo & \QaHthreeTwo & \HeHoneTwo & \HeHthreeTwo \\
+Majority & \QaHoneMaj & \QaHthreeMaj & \HeHoneMaj & \HeHthreeMaj \\
+Overall & \QaHone & \QaHthree & \HeHone & \HeHthree \\
+\hline
+\end{tabular}
+}
+\caption{Template QA Hits@$k$ (\%) on the test questions.}
+\label{tab:qa}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/qa_hits.pdf}
+\caption{Hits@1/@3 by template type for Head~B versus the majority heuristic.}
+\label{fig:qa}
+\end{figure}
+
+\subsection{Demo}
+The Streamlit app loads frozen checkpoints only (no training).
+Paper exploration shows node id, title if downloaded, gold vs.\ predicted MAG subject, and a $k$-hop citation subgraph coloured by predicted class.
+Template QA locks a stored 2-hop item: seed \textbf{741} (``Rescue: a framework for real-time feedback on behavioral cues using multimodal anomaly detection''), gold \textbf{111390} (SqueezeNet), target subject \texttt{cs.CV}, supporting path $741\rightarrow 119502\rightarrow 111390$.
+That triple---paper id, predicted subject, 2-hop question with citation path---is the project demo contract.
+The UI never trains: it caches the graph and checkpoints, draws only a small $k$-hop subgraph (not the full $169$k-node graph), and can fall back to the majority heuristic if Head~B weights are missing.
+
+\paragraph{Reproducibility.}
+Code, configs, and checkpoints are in the supplementary ZIP.
+A full run is \texttt{python -m src.train -{}-model all} then \texttt{python -m src.evaluate} on Python 3.10--3.12 with PyTorch Geometric.
+ogbn-arxiv is downloaded by OGB; we do not redistribute the raw graph.
+
+\section{Conclusion}
+
+A two-layer GraphSAGE encoder on ogbn-arxiv text features plus citations improves MAG subject classification over a text-only MLP and over GraphSAGE with shuffled features, confirming that \emph{aligned} neighbourhood aggregation helps on this time split.
+Template 1-hop / 2-hop / majority questions can be generated without extra annotation; Hits@$k$ shows that a label-aware heuristic is a tough baseline, while Head~B provides a learned ranker suitable for an interactive demo.
+We did not fine-tune an LLM or reimplement KB-QA systems.
+Useful extensions include joint (unfrozen) encoder training for Head~B, using publication year as an extra feature, replacing hard gold-node retrieval with subject-level Hits when several neighbours share the query class, and adding a learned attention aggregator in place of mean GraphSAGE pooling.
+A production bibliographic tool would also need calibration of Head~A probabilities and a human-in-the-loop check before any subject is written back to a catalogue.
+
+{\small
+\bibliographystyle{ieee}
+\bibliography{references}
+}
+
+\end{document}

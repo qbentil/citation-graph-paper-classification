@@ -1,0 +1,8 @@
+{
+  "source": "Hu et al., Open Graph Benchmark (NeurIPS 2020), Table 6 — official 3-layer models, 10 runs",
+  "note": "Reference only. Local 2-layer results are written to ablation.json after training.",
+  "classification": {
+    "mlp_text": {"test_acc": 0.5550, "test_acc_std": 0.0023},
+    "graphsage": {"test_acc": 0.7149, "test_acc_std": 0.0027}
+  }
+}

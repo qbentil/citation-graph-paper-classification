@@ -1,0 +1,19 @@
+{
+  "qid": "test-741-2hop",
+  "q_type": "2hop",
+  "q_type_idx": 1,
+  "seed": 741,
+  "gold_node": 111390,
+  "target_subject": 16,
+  "hop": 2,
+  "path": [
+    741,
+    119502,
+    111390
+  ],
+  "split": "test",
+  "seed_title": "rescue a framework for real time feedback on behavioral cues using multimodal anomaly detection",
+  "gold_title": "squeezenet alexnet level accuracy with 50x fewer parameters and 0 5mb model size",
+  "subject_name": "cs.CV",
+  "question": "Which paper cited by a paper cited by [741] \"rescue a framework for real time feedback on behavioral cues using multimodal anomaly detection\" has subject cs.CV?"
+}

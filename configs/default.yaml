@@ -1,0 +1,32 @@
+seed: 42
+
+data:
+  root: data
+  name: ogbn-arxiv
+  titleabs_url: https://snap.stanford.edu/ogb/data/misc/ogbn_arxiv/titleabs.tsv.gz
+
+model:
+  num_layers: 2
+  hidden_channels: 256
+  dropout: 0.5
+  qa_hidden: 256
+
+train:
+  lr: 0.01
+  epochs: 200
+  qa_epochs: 40
+  qa_batch_size: 32
+  runs: 1
+  log_steps: 5
+
+qa:
+  max_train: 8000
+  max_eval: 1500
+  max_candidates: 64
+  k_hop: 2
+  seed: 42
+
+paths:
+  checkpoints: outputs/checkpoints
+  metrics: outputs/metrics
+  qa: outputs/qa
