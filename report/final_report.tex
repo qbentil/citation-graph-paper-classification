@@ -242,6 +242,7 @@ That is expected: Head~B never sees gold labels at inference and must recover su
 \paragraph{Failure modes.}
 Common errors are (i)~ranking another neighbour that shares the target MAG subject above the designated gold node (the templates pick one gold among several valid subjects), (ii)~majority questions when the neighbourhood is nearly tied, and (iii)~seeds with sparse outgoing citations, which yield tiny, high-variance candidate sets.
 We do not claim Head~B replaces a well-specified heuristic when gold labels are available; the learned ranker is the proposal's retrieval head and is what the demo uses when a checkpoint exists.
+In our run the Head~B training loss plateaued near $1.95$ nats after a few epochs, so we treat the heuristic as the stronger QA baseline and the Streamlit app as the place Head~B is still useful for ranking a stored path.
 
 \begin{table}[t]
 \centering

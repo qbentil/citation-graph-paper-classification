@@ -1,6 +1,7 @@
 # Install PyTorch first for your platform, then:
 #   pip install -r requirements.txt
 # Use Python 3.10–3.12 (PyG wheels are unreliable on 3.13+).
+# Streamlit Cloud: Advanced settings → Python 3.12 (default 3.14 cannot install torch<2.6).
 
 torch>=2.1.0,<2.6
 torch-geometric>=2.5.0

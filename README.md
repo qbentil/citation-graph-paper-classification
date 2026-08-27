@@ -60,6 +60,15 @@ streamlit run app.py
 
 Inference only — train first so predictions and the QA ranker are available. Without checkpoints the UI still browses papers and gold labels.
 
+### Streamlit Community Cloud
+
+Community Cloud ignores `runtime.txt`. It currently defaults to **Python 3.14**, which has no wheels for `torch>=2.1,<2.6` (or reliable PyG wheels).
+
+1. Delete the existing app (Python cannot be changed in place).
+2. Redeploy the same repo / branch / `app.py`.
+3. Open **Advanced settings** and set **Python version to 3.12** (3.11 also works).
+4. Deploy. A reboot alone will keep 3.14 and fail again on `torch`.
+
 ## Layout
 
 ```

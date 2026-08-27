@@ -16,3 +16,13 @@ outputs/qa/*.json
 !outputs/qa/.gitkeep
 *.pt
 *.pth
+
+submission/
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out
+report/*.synctex.gz
+
+/scripts/pack_submission.sh

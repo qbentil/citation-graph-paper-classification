@@ -95,10 +95,12 @@ def _read_paper_ids(mapping_dir: Path, num_nodes: int) -> list[int]:
     df.columns = cols
     node_col = next((c for c in cols if c.startswith("node")), cols[0])
     paper_col = next((c for c in cols if "paper" in c), cols[-1] if cols[-1] != node_col else cols[0])
-    for _, row in df.iterrows():
-        n = int(row[node_col])
+    node_idx = df[node_col].to_numpy()
+    paper_idx = df[paper_col].to_numpy()
+    for n, p in zip(node_idx, paper_idx):
+        n = int(n)
         if 0 <= n < num_nodes:
-            ids[n] = int(row[paper_col])
+            ids[n] = int(p)
     return ids
 
 
@@ -194,12 +196,12 @@ def load_arxiv(
 
     mapping_dir = _dataset_dir(root) / "mapping"
     label_names = _read_label_names(mapping_dir, dataset.num_classes)
-    paper_ids = _read_paper_ids(mapping_dir, num_nodes)
-
+    paper_ids = list(range(num_nodes))
     titles = [f"Paper {i}" for i in range(num_nodes)]
     abstracts = [""] * num_nodes
     has_text = False
     if load_text:
+        paper_ids = _read_paper_ids(mapping_dir, num_nodes)
         titles, abstracts, has_text = load_titleabs(root, paper_ids)
 
     return ArxivGraph(
