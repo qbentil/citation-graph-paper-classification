@@ -330,9 +330,9 @@ def page_explorer(cfg: dict, graph: ArxivGraph) -> None:
                 )
                 node = int(choice)
             else:
-                st.warning("No title matches. Download titles with `python scripts/download_text.py`.")
+                st.warning("No title matches. Download titles with `python -m src.download_text`.")
         elif query.strip() and not graph.has_text:
-            st.warning("Titles are not loaded. Run `python scripts/download_text.py` or enter a numeric node id.")
+            st.warning("Titles are not loaded. Run `python -m src.download_text` or enter a numeric node id.")
 
         if node is None:
             node = 0
